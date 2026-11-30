@@ -13,5 +13,6 @@ extern void get_LocalMacAddr(uint8_t *uiLocalMacAddr);
 extern int dw3000_node_set_tag_node_range(uint8_t start_node_id,
 					  uint8_t end_node_id);
 extern uint8_t dw3000_node_get_current_tag_node_id(void);
+extern uint8_t dw3000_get_curr_min_distance_ID(void);
 
 #endif

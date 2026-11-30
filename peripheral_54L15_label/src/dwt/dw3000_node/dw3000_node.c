@@ -20,10 +20,13 @@
 #define ALL_MSG_SN_IDX 2
 #define ALL_MSG_TAG_MAC 3
 #define ALL_MSG_AUCHOR_NODEID 9
+#define ALL_MSG_DISTANCE 10
 #define FINAL_MSG_POLL_TX_TS_IDX 12
 #define FINAL_MSG_RESP_RX_TS_IDX 20
 #define FINAL_MSG_FINAL_TX_TS_IDX 28
 #define LOCALNODEID 6
+#define SLIDING_WINDOW_THRESHOLD 2
+#define SLIDING_WINDOW_REFRESH_TIME (3000)
 
 #define MAXTAGNUMBER UWB_MAX_TAG_NODE_ID
 
@@ -59,10 +62,18 @@ static void rx_to_cb(const dwt_cb_data_t *cb_data);
 static void rx_err_cb(const dwt_cb_data_t *cb_data);
 static void tx_done_cb(const dwt_cb_data_t *cb_data);
 
+static double curr_min_distance = 1000.0;
+static uint8_t curr_min_distance_ID = 0;
+static uint64_t last_distance_update_time = 0;
 static uint8_t tx_poll_msg[] = {0x41, 0x88, 0, 0xCA, 0xDE, 'W', 'A', 'V', 'E', 0x21,    0, 0};
 static uint8_t tx_resp_msg[] = {0x41, 0x89, 0, 0xCA, 0xDE, 'V', 'E', 'W', 'A', 0x10, 0x02, 0, 0};
 static uint8_t tx_final_msg[] = {0x41, 0x90, 0, 0xCA, 0xDE, 'W', 'A', 'V', 'E', 0x23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static uint8_t tx_ack_msg[] = {0x41, 0x91, 0, 0xCA, 0xDE, 'V', 'E', 'W', 'A', 0x24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
+uint8_t dw3000_get_curr_min_distance_ID(void)
+{
+    return curr_min_distance_ID;
+}
 
 static dwt_callbacks_s dw3000node_callbacks;
 
@@ -147,6 +158,7 @@ void dw3000_hw_node_init()
         get_LocalMacAddr(tx_final_msg + ALL_MSG_TAG_MAC);
         tx_poll_msg[ALL_MSG_AUCHOR_NODEID] = Dw1000_State.uiTagNodeID;
         tx_final_msg[ALL_MSG_AUCHOR_NODEID] = Dw1000_State.uiTagNodeID;
+        tx_ack_msg[ALL_MSG_AUCHOR_NODEID] = Dw1000_State.uiTagNodeID;
     }
     else if(Dw1000_State.uicharacter == 2)
     {
@@ -255,6 +267,13 @@ void dw1000_sendMsg1(uint8_t *sendbuf, uint16_t sendlen, uint8_t txmode)
         dwt_writetxfctrl(sendlen, 0, 1);
         iRet = dwt_starttx(txmode);
     }
+    else if(sendlen == sizeof(tx_ack_msg))
+    {
+        // dwt_writetxfctrl(0, 0, 0);
+        dwt_writetxdata(sendlen, sendbuf, 0);
+        dwt_writetxfctrl(sendlen, 0, 1);
+        iRet = dwt_starttx(txmode);
+    }
     else
     {
         dwt_writetxdata(sendlen, sendbuf, 0);
@@ -321,6 +340,28 @@ void dw1000_sendpoll(uint64_t curr_ts)
 
         {
             Dw1000_State.uiTagNodeID++;
+            if(curr_ts - last_distance_update_time < (SLIDING_WINDOW_REFRESH_TIME * 2)) { // 1s
+                uint8_t slide_window_start_ID = 0;
+                uint8_t slide_window_end_ID = 0;
+                if((int)curr_min_distance_ID + SLIDING_WINDOW_THRESHOLD < tag_end_node_id) {
+                    slide_window_end_ID = curr_min_distance_ID + SLIDING_WINDOW_THRESHOLD;
+                } else {
+                    slide_window_end_ID = tag_end_node_id;
+                }
+
+                if((int)curr_min_distance_ID - SLIDING_WINDOW_THRESHOLD > tag_start_node_id) {
+                    slide_window_start_ID = curr_min_distance_ID - SLIDING_WINDOW_THRESHOLD;
+                } else {
+                    slide_window_start_ID = tag_start_node_id;
+                }
+
+                if(slide_window_end_ID < Dw1000_State.uiTagNodeID) {
+                    Dw1000_State.uiTagNodeID = slide_window_start_ID;
+                }
+                if(slide_window_start_ID > Dw1000_State.uiTagNodeID) {
+                    Dw1000_State.uiTagNodeID = slide_window_start_ID;
+                }
+            }
             if(Dw1000_State.uiTagNodeID > tag_end_node_id || Dw1000_State.uiTagNodeID < tag_start_node_id) {
                 Dw1000_State.uiTagNodeID = tag_start_node_id;
             }
@@ -372,6 +413,7 @@ void dw1000_parsedata(uint8_t *rx_buffer, uint16_t frame_len)
 
         tx_final_msg[ALL_MSG_SN_IDX] = uiCurrentID;
         dw1000_sendMsg1(tx_final_msg, sizeof(tx_final_msg), DWT_START_TX_DELAYED);
+        dwt_rxenable(DWT_START_RX_IMMEDIATE);
     }
     else if(frame_len == sizeof(tx_final_msg) && rx_buffer[ALL_MSG_AUCHOR_NODEID] == Dw1000_State.uiLocalNodeID/* && uiDiffLocalMacAddr(rx_buffer + ALL_MSG_TAG_MAC, uiCurrentMacAddr1) == 1*/)//auchor receive final
     {
@@ -412,6 +454,20 @@ void dw1000_parsedata(uint8_t *rx_buffer, uint16_t frame_len)
         // printf("pool tx(0x%llx) pool rx(0x%llx) rest tx(0x%llx) rest rx(0x%llx) finnal tx(0x%llx) finnal rx(0x%llx)\r\n", poll_tx_ts, auchor_poll_rx_ts,  auchor_resp_tx_ts, resp_rx_ts, final_tx_ts, auchor_final_rx_ts);
         dwt_rxenable(DWT_START_RX_IMMEDIATE);
     }
+    else if(frame_len == sizeof(tx_ack_msg) && uiDiffLocalMacAddr(rx_buffer + ALL_MSG_TAG_MAC, Dw1000_State.uiMacAddr) == 1)
+    {
+        double distance = 0.0;
+        memcpy(&distance, rx_buffer + ALL_MSG_DISTANCE, sizeof(double));
+        if(distance < curr_min_distance || k_uptime_get() - last_distance_update_time > SLIDING_WINDOW_REFRESH_TIME)
+        {
+            printk("MIN Distance change ID(%d) distance[%f -> %f] \r\n", rx_buffer[ALL_MSG_AUCHOR_NODEID], curr_min_distance, distance);
+            curr_min_distance = distance;
+            curr_min_distance_ID = rx_buffer[ALL_MSG_AUCHOR_NODEID];
+            last_distance_update_time = k_uptime_get();
+        }
+       
+        // dwt_rxenable(DWT_START_RX_IMMEDIATE);
+    }
     else
     {
         dwt_rxenable(DWT_START_RX_IMMEDIATE);
@@ -435,11 +491,15 @@ static void rx_ok_cb(const dwt_cb_data_t *cb_data)
     dwt_readrxdata(rx_buffer, rx_len, 0U);
 
     dw1000_parsedata(rx_buffer, rx_len);
-    // printk("[%s %d] %x %x %x %x %x %x %x %x %x %x %x %x\n", __func__, __LINE__, rx_buffer[0], rx_buffer[1], rx_buffer[2], rx_buffer[3], rx_buffer[4], rx_buffer[5], rx_buffer[6], rx_buffer[7], rx_buffer[8], rx_buffer[9], rx_buffer[10], rx_buffer[11]);
+    // if(rx_buffer[1] == 0x91)
+    // {
+    //     printk("[%s %d] recv ack msg ID(%d) distance[%f] \r\n", __func__, __LINE__, rx_buffer[2], *(double *)(rx_buffer + ALL_MSG_DISTANCE));
+    //     printk("[%s %d] %x %x %x %x %x %x %x %x %x %x %x %x\n", __func__, __LINE__, rx_buffer[0], rx_buffer[1], rx_buffer[2], rx_buffer[3], rx_buffer[4], rx_buffer[5], rx_buffer[6], rx_buffer[7], rx_buffer[8], rx_buffer[9], rx_buffer[10], rx_buffer[11]);
+    // }
 
     if(Dw1000_State.uicharacter == 1)
     {
-        if(Dw1000_State.uiTagCurrentID[Dw1000_State.uiTagNodeID] == rx_buffer[2] && Dw1000_State.uiStep == 1 && cb_data->datalength == sizeof(tx_resp_msg))
+        if(Dw1000_State.uiTagCurrentID[Dw1000_State.uiTagNodeID] == rx_buffer[2] && Dw1000_State.uiStep == 2 && cb_data->datalength == sizeof(tx_ack_msg))
         {
             Dw1000_State.uiStep = 4;
         }
@@ -490,6 +550,11 @@ static void tx_done_cb(const dwt_cb_data_t *cb_data)
         if(Dw1000_State.uiStep == 0)
         {
             Dw1000_State.uiStep = 1;
+            dwt_rxenable(DWT_START_RX_IMMEDIATE);
+        }
+        else if(Dw1000_State.uiStep == 1)
+        {
+            Dw1000_State.uiStep = 2;
             dwt_rxenable(DWT_START_RX_IMMEDIATE);
         }
         else 
