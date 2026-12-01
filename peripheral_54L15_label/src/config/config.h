@@ -21,7 +21,7 @@ typedef struct {
 } uwb_settings_t;
 
 #define UWB_MAX_TAG_NODE_ID 255U
-#define UWB_MIN_INTERVAL_MS 50U
+#define UWB_MIN_INTERVAL_MS 30U
 #define UWB_MAX_INTERVAL_MS 24000U
 #define UWB_DEFAULT_START_NODE_ID 1U
 #define UWB_DEFAULT_END_NODE_ID 15

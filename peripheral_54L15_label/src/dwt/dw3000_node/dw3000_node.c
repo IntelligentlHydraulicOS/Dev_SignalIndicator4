@@ -16,6 +16,7 @@
 #include "config_options.h"
 #include "config.h"
 #include "dw3000_node.h"
+#include "dw3000_deca_regs.h"
 
 #define ALL_MSG_SN_IDX 2
 #define ALL_MSG_TAG_MAC 3
@@ -25,7 +26,7 @@
 #define FINAL_MSG_RESP_RX_TS_IDX 20
 #define FINAL_MSG_FINAL_TX_TS_IDX 28
 #define LOCALNODEID 6
-#define SLIDING_WINDOW_THRESHOLD 2
+#define SLIDING_WINDOW_THRESHOLD 1
 #define SLIDING_WINDOW_REFRESH_TIME (3000)
 
 #define MAXTAGNUMBER UWB_MAX_TAG_NODE_ID
@@ -327,6 +328,10 @@ uint8_t dw3000_node_get_current_tag_node_id(void)
 
 void dw1000_sendpoll(uint64_t curr_ts)
 {
+    if(dw3000_get_idle_state() == 0)
+    {
+        return;
+    }
     if(Dw1000_State.uiTimeoutN < MAXTAGTIMEOUTN)
     {
         Dw1000_State.uiTimeoutN++;
@@ -571,4 +576,15 @@ static void tx_done_cb(const dwt_cb_data_t *cb_data)
     {
 
     }
+}
+
+uint8_t dw3000_get_idle_state(void)
+{
+    uint32_t uiSysState = dwt_read_reg(SYS_STATE_LO_ID);
+    
+    if((uiSysState & 0xf0f) == 0)
+    {
+        return 1;
+    }
+    return 0;
 }
