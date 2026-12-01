@@ -33,6 +33,7 @@
 #include "bma253_i2c_driver.h"
 #include "bma253_example.h"
 #include "power_mgr.h"
+#include "buzzer/buzzer.h"
 
 /* I2C 总线：对应 overlay 里的 i2c_bma253: &i2c30 */
 #define BMA253_BUS_NODE  DT_NODELABEL(i2c_bma253)
@@ -445,7 +446,9 @@ int bma253_motion_example_setup(void)
 /** @brief 轮询一次并打印三轴数据 */
 void bma253_example_poll(void)
 {
-	struct bma253_sample s;
+	static uint8_t count = 0U;
+	static struct bma253_sample last = { 0 };
+	struct bma253_sample s = { 0 };
 
 	/* 运动事件由 motion_work 在工作队列线程里处理并打印，
 	 * 这里不需要再做什么。 */
@@ -453,6 +456,17 @@ void bma253_example_poll(void)
 	if (bma253_read(&bma253, &s) < 0) {
 		return;
 	}
+
+	if(memcmp(&s, &last, sizeof(s)) == 0) {
+		count++;
+		if(count >= 10U) {
+			buzzer_beep(50, 150, 3);
+		}
+		printk("BMA253: 数据连续 %u 次不变，可能冻结\n", count);
+		return;
+	}
+	last = s;
+	count = 0U;
 	printk("BMA253: raw=%6d,%6d,%6d  g=%.3f,%.3f,%.3f  m/s²=%.3f,%.3f,%.3f\n",
 	       s.raw_x, s.raw_y, s.raw_z,
 	       s.x_g, s.y_g, s.z_g,
