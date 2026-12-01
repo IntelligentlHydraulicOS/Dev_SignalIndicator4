@@ -14,6 +14,7 @@
 #include "config_options.h"
 #include "RS485_deal.h"
 #include "config.h"
+#include "dw3000_deca_regs.h"
 
 #define ALL_MSG_SN_IDX 2
 #define ALL_MSG_TAG_MAC 3
@@ -39,9 +40,11 @@ typedef struct tag_dw1000_state_t
     uint8_t uiTimeoutN;    //   5000 * 1.0256us * n
     uint8_t uiLocalNodeID;
     uint8_t uiMacAddr[6];
+    uint8_t uiauthorTotagFlag;
 }dw1000_state_t;
 
 dw1000_state_t Dw1000_State = {0};
+static uint32_t iTagTimeout = 0;
 static uint8_t uiDiffLocalMacAddr(uint8_t *uiLocalMacAddr, uint8_t *uiCurrentMacAddr);
 
 #define TX_ANT_DLY 16385
@@ -58,8 +61,9 @@ static void tx_done_cb(const dwt_cb_data_t *cb_data);
 static uint8_t tx_poll_msg[] = {0x41, 0x88, 0, 0xCA, 0xDE, 'W', 'A', 'V', 'E', 0x21,    0, 0};
 static uint8_t tx_resp_msg[] = {0x41, 0x89, 0, 0xCA, 0xDE, 'V', 'E', 'W', 'A', 0x10, 0x02, 0, 0};
 static uint8_t tx_final_msg[] = {0x41, 0x90, 0, 0xCA, 0xDE, 'W', 'A', 'V', 'E', 0x23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static uint8_t tx_ack_msg[] = {0x41, 0x91, 0, 0xCA, 0xDE, 'V', 'E', 'W', 'A', 0x24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
-
+static void dw1000_sendpoll();
 static dwt_callbacks_s dw3000node_callbacks;
 
 void get_LocalMacAddr(uint8_t *uiLocalMacAddr)
@@ -173,15 +177,15 @@ void dw3000_node_run()
 
     dwt_config_t config = {
         .chan = 5,                /* Channel number. */
-        .txPreambLength = DWT_PLEN_1024,     /* Preamble length. Used in TX only. */
+        .txPreambLength = DWT_PLEN_128,     /* Preamble length. Used in TX only. */
         .rxPAC = DWT_PAC8,         /* Preamble acquisition chunk size. Used in RX only. */
         .txCode = 4,                /* TX preamble code. Used in TX only. */
         .rxCode = 4,                /* RX preamble code. Used in RX only. */
         .sfdType = DWT_SFD_DW_8,    /* 0 to use standard 8 symbol SFD, 1 to use non-standard 8 symbol, 2 for non-standard 16 symbol SFD and 3 for 4z 8 symbol SDF type */
-        .dataRate = DWT_BR_6M8,       /* Data rate. */
+        .dataRate = DWT_BR_850K,       /* Data rate. */
         .phrMode = DWT_PHRMODE_STD,  /* PHY header mode. */
         .phrRate = DWT_PHRRATE_STD,  /* PHY header rate. */
-        .sfdTO = (1024 + 1 + 8 -8),    /* SFD timeout (preamble length + 1 + SFD length - PAC size). Used in RX only. */
+        .sfdTO = (128 + 1 + 8 -8),    /* SFD timeout (preamble length + 1 + SFD length - PAC size). Used in RX only. */
         .stsMode = DWT_STS_MODE_OFF, /* STS disabled */
         .stsLength = DWT_STS_LEN_64,   /* STS length see allowed values in Enum dwt_sts_lengths_e */
         .pdoaMode = DWT_PDOA_M0       /* PDOA mode off */
@@ -245,8 +249,7 @@ void dw3000_node_run()
 /****************************************************************************
     START MESSAGE
 *****************************************************************************/
-
-void dw1000_sendMsg1(uint8_t *sendbuf, uint16_t sendlen, uint8_t txmode)
+static void dw1000_sendMsg1(uint8_t *sendbuf, uint16_t sendlen, uint8_t txmode)
 {
     int iRet = 0;
     if(sendlen == sizeof(tx_poll_msg) && Dw1000_State.uicharacter == 1)
@@ -288,27 +291,93 @@ void dw1000_sendMsg1(uint8_t *sendbuf, uint16_t sendlen, uint8_t txmode)
     }
 }
 
-#define MAXTAGTIMEOUTN 4
-void dw1000_sendpoll()
+static void tagToauthor()
 {
-    if(Dw1000_State.uiTimeoutN < MAXTAGTIMEOUTN)
+    if(Dw1000_State.uicharacter == 1 && Dw1000_State.uiauthorTotagFlag == 1)
     {
-        Dw1000_State.uiTimeoutN++;
+        Dw1000_State.uicharacter = 2;
+        Dw1000_State.uiStep = 0;
+        Dw1000_State.uiTimeoutN = 0;
+        Dw1000_State.uiauthorTotagFlag = 0;
+        printk("[%s %d] enable tag to auchor\n", __func__, __LINE__);
+        dwt_rxenable(DWT_START_RX_IMMEDIATE);
     }
-    
-    if(Dw1000_State.uicharacter == 1 && (Dw1000_State.uiTimeoutN >= MAXTAGTIMEOUTN || Dw1000_State.uiStep == 0))
+}
+
+static void authorTotag()
+{
+    if(Dw1000_State.uicharacter == 2 && Dw1000_State.uiauthorTotagFlag == 1)
+    {
+        Dw1000_State.uicharacter = 1;
+        Dw1000_State.uiStep = 0;
+        Dw1000_State.uiTimeoutN = 0;
+        printk("[%s %d] send poll\n", __func__, __LINE__);
+        dw1000_sendpoll();
+    }
+}
+
+void sendAuthorTotag()
+{
+    uint32_t iCurrentTimeout = k_ticks_to_ms_near32(k_uptime_ticks());
+
+    if(iCurrentTimeout - iTagTimeout < 15000)
+    {
+        return;
+    }
+
+    iTagTimeout = iCurrentTimeout;
+    if(Dw1000_State.uiauthorTotagFlag == 0)
+    {
+        Dw1000_State.uiauthorTotagFlag = 1;
+        printk("[%s %d] enable auchor to tag\n", __func__, __LINE__);
+        uint32_t uiSysState = dwt_read_reg(SYS_STATE_LO_ID);
+        
+        if((uiSysState & 0xf0f) == 0)
+        {
+            printk("[%s %d] sys state id idle\n", __func__, __LINE__);
+            authorTotag();
+        }
+    }
+    else if(Dw1000_State.uiauthorTotagFlag == 1)
+    {
+        uint32_t uiSysState = dwt_read_reg(SYS_STATE_LO_ID);
+        
+        if((uiSysState & 0xf0f) == 0 && Dw1000_State.uicharacter == 1)
+        {
+            printk("[%s %d] sys state id idle\n", __func__, __LINE__);
+            dw1000_sendpoll();
+        }
+        else if((uiSysState & 0xf0f) == 0 && Dw1000_State.uicharacter == 2)
+        {
+            authorTotag();
+        }
+    }
+}
+
+#define MAXTAGTIMEOUTN 4
+static void dw1000_sendpoll()
+{
+    if(Dw1000_State.uicharacter == 1)
     {
         // dw3000_hw_sync();
         Dw1000_State.uiStep = 0;
         Dw1000_State.uiTimeoutN = 0;
 
-        if(Dw1000_State.uiTagNodeID >= 1 && Dw1000_State.uiTagNodeID < 10)
+    
+        if(Dw1000_State.uiLocalNodeID == 1)
         {
-            Dw1000_State.uiTagNodeID = Dw1000_State.uiTagNodeID % 8 + 1;
+            Dw1000_State.uiTagNodeID = Dw1000_State.uiLocalNodeID + 1;
         }
         else
         {
-            Dw1000_State.uiTagNodeID = 1;
+            if(Dw1000_State.uiTagNodeID == (Dw1000_State.uiLocalNodeID + 1))
+            {
+                Dw1000_State.uiTagNodeID = Dw1000_State.uiLocalNodeID - 1;
+            }
+            else
+            {
+                Dw1000_State.uiTagNodeID = Dw1000_State.uiLocalNodeID + 1;
+            }
         }
         
         tx_poll_msg[ALL_MSG_AUCHOR_NODEID] = Dw1000_State.uiTagNodeID;
@@ -389,14 +458,26 @@ void dw1000_parsedata(uint8_t *rx_buffer, uint16_t frame_len)
         uiRS485Buffer[8] = Dw1000_State.uiLocalNodeID;
         uiRS485Buffer[9] = uiDistance & 0xff;
         uiRS485Buffer[10] = (uiDistance & 0xff00) >> 8;
-        uiRS485Buffer[11] = 0xFA;
+        uiRS485Buffer[11] = uiCurrentID;
+        uiRS485Buffer[12] = 0xFA;
 
-        sendMsgdata2RS485uart(uiRS485Buffer, 12);
+        tx_ack_msg[ALL_MSG_SN_IDX] = uiCurrentID;
+        tx_ack_msg[ALL_MSG_AUCHOR_NODEID] = Dw1000_State.uiLocalNodeID;
+        memcpy(tx_ack_msg + 10, &distance, sizeof(double));
+        memcpy(tx_ack_msg + ALL_MSG_TAG_MAC, rx_buffer + ALL_MSG_TAG_MAC, 6 * sizeof(uint8_t));
 
+        dw1000_sendMsg1(tx_ack_msg, sizeof(tx_ack_msg), DWT_START_TX_IMMEDIATE);
+        sendMsgdata2RS485uart(uiRS485Buffer, 13);
+        Dw1000_State.uiStep = 6;
         printf("[%s %d] ID(%d)  mac(0x%x:0x%x:0x%x:0x%x:0x%x:0x%x) distance %f \r\n", __func__, __LINE__, uiCurrentID, rx_buffer[ALL_MSG_TAG_MAC], rx_buffer[ALL_MSG_TAG_MAC + 1], \
                 rx_buffer[ALL_MSG_TAG_MAC + 2], rx_buffer[ALL_MSG_TAG_MAC + 3], rx_buffer[ALL_MSG_TAG_MAC + 4], rx_buffer[ALL_MSG_TAG_MAC + 5], distance);
         // printf("pool tx(0x%llx) pool rx(0x%llx) rest tx(0x%llx) rest rx(0x%llx) finnal tx(0x%llx) finnal rx(0x%llx)\r\n", poll_tx_ts, auchor_poll_rx_ts,  auchor_resp_tx_ts, resp_rx_ts, final_tx_ts, auchor_final_rx_ts);
-        dwt_rxenable(DWT_START_RX_IMMEDIATE);
+        // authorTotag();
+        // if(Dw1000_State.uicharacter == 2)
+        // {
+        //     dwt_rxenable(DWT_START_RX_IMMEDIATE);
+        // }
+        
     }
     else
     {
@@ -449,11 +530,16 @@ static void rx_to_cb(const dwt_cb_data_t *cb_data)
         else
         {
             printk("[%s %d] current is idle\n", __func__, __LINE__);
+            tagToauthor();
         }
     }
-    else if(Dw1000_State.uicharacter == 2)
+    else 
     {
-        dwt_rxenable(DWT_START_RX_IMMEDIATE);
+        authorTotag();
+        if(Dw1000_State.uicharacter == 2)
+        {
+            dwt_rxenable(DWT_START_RX_IMMEDIATE);
+        }
     }
 }
 
@@ -464,6 +550,10 @@ static void rx_err_cb(const dwt_cb_data_t *cb_data)
     if(Dw1000_State.uicharacter == 2)
     {
         dwt_rxenable(DWT_START_RX_IMMEDIATE);
+    }
+    else
+    {
+        tagToauthor();
     }
 }
 
@@ -484,12 +574,21 @@ static void tx_done_cb(const dwt_cb_data_t *cb_data)
             {
                 Dw1000_State.uiStep = 0;
                 Dw1000_State.uiTimeoutN = MAXTAGTIMEOUTN;
+                tagToauthor();
             }
             printk("[%s %d] current is idle\n", __func__, __LINE__);
         }
     }
-    else if(Dw1000_State.uicharacter == 2)
+    else
     {
-
+        if(Dw1000_State.uiStep == 6)
+        {
+            authorTotag();
+        }
+        if(Dw1000_State.uicharacter == 2)
+        {
+            Dw1000_State.uiStep = 0;
+            dwt_rxenable(DWT_START_RX_IMMEDIATE);
+        }
     }
 }

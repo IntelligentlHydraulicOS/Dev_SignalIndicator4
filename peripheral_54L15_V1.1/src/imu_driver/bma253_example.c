@@ -42,7 +42,7 @@ static struct i2c_dt_spec pca9635_spec = I2C_DT_SPEC_GET(BMA253_BUS_NODE);
 static struct bma253_data bma253;
 
 /* 被忽略的伪中断累计次数（电气干扰） */
-static uint32_t noise_irq_count;
+// static uint32_t noise_irq_count;
 
 static uint16_t uipitch;
 static uint16_t uiroll;
@@ -72,7 +72,7 @@ int bma253_example_init(void)
 
 	/* 第二步：初始化，量程 ±4g，ODR 100Hz */
 	ret = bma253_init(&bma253, pca9635_spec.bus, BMA253_I2C_ADDR_SDO_HIGH,
-			  BMA253_RANGE_2G, BMA253_ODR_12_5HZ);
+			  BMA253_RANGE_2G, BMA253_ODR_100HZ);
 	if (ret < 0) {
 		printk("BMA253 初始化失败：%d\n", ret);
 		return ret;
@@ -248,10 +248,11 @@ static struct gpio_callback bma253_int1_cb;
 /* 中断里只提交 work，I2C 读放在工作队列线程里做 */
 static volatile uint32_t motion_count;      /* 引脚中断次数 */
 static volatile uint8_t motion_src;
-static struct k_work motion_work;
+// static struct k_work motion_work;
 
-static void motion_work_handler(struct k_work *work);
+// static void motion_work_handler(struct k_work *work);
 
+#if 0
 static void bma253_int1_handler(const struct device *port,
 				struct gpio_callback *cb, uint32_t pins)
 {
@@ -289,7 +290,8 @@ static double dist3(double dx, double dy, double dz)
 	}
 	return g;
 }
-
+#endif
+#if 0
 /** @brief 工作队列线程：清锁存、校验真伪运动、上报状态机 */
 static void motion_work_handler(struct k_work *work)
 {
@@ -362,7 +364,7 @@ static void motion_work_handler(struct k_work *work)
 	last_ms = now;
 }
 
-#if 0
+
 int bma253_motion_example_setup(void)
 {
 	int ret;

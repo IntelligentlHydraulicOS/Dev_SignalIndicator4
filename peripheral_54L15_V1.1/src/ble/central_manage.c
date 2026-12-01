@@ -174,7 +174,7 @@ static void discovery_complete(struct bt_gatt_dm *dm,
 
 	bt_centralscan_start();
 
-	Sensor_Addr_Set_Status(bt_conn_get_dst(nus->conn), 0x2);
+	// Sensor_Addr_Set_Status(bt_conn_get_dst(nus->conn), 0x2);
 }
 
 static void discovery_service_not_found(struct bt_conn *conn,

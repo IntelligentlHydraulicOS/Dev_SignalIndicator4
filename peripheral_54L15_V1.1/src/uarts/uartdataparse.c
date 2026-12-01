@@ -88,7 +88,7 @@ static void cmd_Get_data_parse(uint8_t *puiData, uint16_t uiLen, uint8_t uiFromP
 	uiBuffer[1] = 0x22;
 	uiBuffer[2] = 0x1;
 	uiBuffer[4] = uiCMD_ID;
-
+    
     switch (uiCMD_ID)
     {
         case 0x1: //get txpower

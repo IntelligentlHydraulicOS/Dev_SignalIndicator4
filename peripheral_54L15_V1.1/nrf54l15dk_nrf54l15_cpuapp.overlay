@@ -305,3 +305,6 @@ nordic_expansion_spi: &spi22 {
     };
 };
 
+&wdt31 {
+	status = "okay";
+};

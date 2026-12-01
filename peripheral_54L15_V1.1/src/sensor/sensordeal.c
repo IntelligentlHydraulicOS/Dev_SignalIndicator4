@@ -78,7 +78,9 @@ static void sensor_data_parse_interval_add(uint8_t *uiData, uint16_t uiLen, uint
         sensor_info[uiNum].uiValueY1 = uiData[12];
         sensor_info[uiNum].uiTxPower = uiData[13];
         sensor_info[uiNum].uiInterval = uiData[14] + (uiData[15] << 8);
+        
     }
+    sensor_info[uiNum].uiSensorStatus = 0x5;
 }
 
 static void sensor_data_parse_interval(uint8_t *uiData, uint16_t uiLen, const bt_addr_le_t *addr)
@@ -313,7 +315,7 @@ void Sensor_Info_Respone_All(uint8_t uiFromPort)
 
     for(int i = 0; i < MAX_SENSORNUM; i++)
     {
-        if(sensor_info[i].uiType != 0 && sensor_info[i].uiSensorStatus == 0x7)
+        if(sensor_info[i].uiType != 0 && sensor_info[i].uiSensorStatus == 0x5)
         {
             *(puiData + uiNum * uinterval) = getSensorID(sensor_info + i);
             *(puiData + uiNum * uinterval + 1) = sensor_info[i].uiValueX;

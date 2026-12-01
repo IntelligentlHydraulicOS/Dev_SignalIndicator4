@@ -4,7 +4,7 @@
 
 extern void dw3000_hw_node_init();
 extern void dw3000_node_run();
-extern void dw1000_sendpoll();
+extern void sendAuthorTotag();
 extern void get_LocalMacAddr(uint8_t *uiLocalMacAddr);
 extern uint8_t get_uwbNodeID();
 extern void flash_uwbNodeID();

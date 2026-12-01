@@ -12,8 +12,8 @@
 #include <zephyr/types.h>
 #include <soc.h>
 #include <zephyr/bluetooth/bluetooth.h>
-
 #include <zephyr/settings/settings.h>
+#include <zephyr/drivers/watchdog.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -41,9 +41,51 @@ void error(void)
 	}
 }
 
+#define WATCHDOG_TIMEOUT_MS              25000U
+static const struct device *const watchdog = DEVICE_DT_GET(DT_ALIAS(watchdog0));
+static int watchdog_init(void)
+{
+	static const struct wdt_timeout_cfg config = {
+		.window = {
+			.min = 0,
+			.max = WATCHDOG_TIMEOUT_MS,
+		},
+		.callback = NULL,
+		.flags = WDT_FLAG_RESET_SOC,
+	};
+	int channel_id;
+	int err;
+
+	if (!device_is_ready(watchdog)) {
+		printk("Watchdog device is not ready\n");
+		return -ENODEV;
+	}
+
+	channel_id = wdt_install_timeout(watchdog, &config);
+	if (channel_id < 0) {
+		printk("Failed to install watchdog timeout: %d\n", channel_id);
+		return channel_id;
+	}
+
+	err = wdt_setup(watchdog, 0);
+	if (err) {
+		printk("Failed to start watchdog: %d\n", err);
+		return err;
+	}
+
+	printk("Watchdog started with a %u ms timeout\n", WATCHDOG_TIMEOUT_MS);
+	return channel_id;
+}
+
 int main(void)
 {
 	printk("build time is %s\n", BUILD_TIME_STR);
+
+	int watchdog_channel = watchdog_init();
+	if (watchdog_channel < 0) {
+		return watchdog_channel;
+	}
+
 	nrfConfigInit();
 	LedLightInit();
 
@@ -94,7 +136,12 @@ int main(void)
 		k_msleep(150);
 		Sensor_Info_Respone_Interval();
 		bma253_example_poll();
-		//dw1000_sendpoll();
+		sendAuthorTotag();
+		if (wdt_feed(watchdog, watchdog_channel) != 0) 
+		{
+			printk("Watchdog feed failed\n");
+			return -EIO;
+		}
 	}
 }
 

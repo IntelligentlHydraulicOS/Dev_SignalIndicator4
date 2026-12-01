@@ -145,7 +145,7 @@ void LedLightInit()
 
 
 }
-static int iLedTimeout = 0;
+static uint32_t iLedTimeout = 0;
 void Function_of_indicator_lights(void)
 {
 	uint32_t iCurrentTimeout = k_ticks_to_ms_near32(k_uptime_ticks());
