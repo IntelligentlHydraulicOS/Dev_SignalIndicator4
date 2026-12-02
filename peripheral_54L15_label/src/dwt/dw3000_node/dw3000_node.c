@@ -174,7 +174,7 @@ void dw3000_node_run()
         .txPreambLength = DWT_PLEN_128,     /* Preamble length. Used in TX only. */
         .rxPAC = DWT_PAC8,         /* Preamble acquisition chunk size. Used in RX only. */
         .txCode = 4,                /* TX preamble code. Used in TX only. */
-        .rxCode = 4,                /* RX preamble code. Used in RX only. */
+        .rxCode = 9,                /* RX preamble code. Used in RX only. */
         .sfdType = DWT_SFD_DW_8,    /* 0 to use standard 8 symbol SFD, 1 to use non-standard 8 symbol, 2 for non-standard 16 symbol SFD and 3 for 4z 8 symbol SDF type */
         .dataRate = DWT_BR_850K,       /* Data rate. */
         .phrMode = DWT_PHRMODE_STD,  /* PHY header mode. */
