@@ -37,7 +37,7 @@ typedef struct tag_dw1000_state_t
     uint8_t uiStep;      //0:init 1:tag send To Anchor epool  2:anchor receive epool 3: anchor send To tag resp  4:tag receive resp 5: tag send To anchor final 6: anchor receive final
     //tag: 0 => 1 => 4 => 5
     //anchor 0 => 2 => 3 => 6
-    uint8_t uiTagCurrentID[15];    //0-254
+    uint8_t uiTagCurrentID[50];    //0-254
     uint8_t uiAnchorCurrentID;
     uint8_t uiTagNodeID;
     uint8_t uiTimeoutN;    //   5000 * 1.0256us * n
@@ -345,16 +345,16 @@ void dw1000_sendpoll(uint64_t curr_ts)
 
         {
             Dw1000_State.uiTagNodeID++;
-            if(curr_ts - last_distance_update_time < (SLIDING_WINDOW_REFRESH_TIME * 2)) { // 1s
+            if(curr_ts - last_distance_update_time < (SLIDING_WINDOW_REFRESH_TIME * 2) && curr_ts > (SLIDING_WINDOW_REFRESH_TIME * 2)) {
                 uint8_t slide_window_start_ID = 0;
                 uint8_t slide_window_end_ID = 0;
-                if((int)curr_min_distance_ID + SLIDING_WINDOW_THRESHOLD < tag_end_node_id) {
+                if((int)curr_min_distance_ID + SLIDING_WINDOW_THRESHOLD <= tag_end_node_id) {
                     slide_window_end_ID = curr_min_distance_ID + SLIDING_WINDOW_THRESHOLD;
                 } else {
                     slide_window_end_ID = tag_end_node_id;
                 }
 
-                if((int)curr_min_distance_ID - SLIDING_WINDOW_THRESHOLD > tag_start_node_id) {
+                if((int)curr_min_distance_ID - SLIDING_WINDOW_THRESHOLD >= tag_start_node_id) {
                     slide_window_start_ID = curr_min_distance_ID - SLIDING_WINDOW_THRESHOLD;
                 } else {
                     slide_window_start_ID = tag_start_node_id;
@@ -499,9 +499,9 @@ static void rx_ok_cb(const dwt_cb_data_t *cb_data)
     // if(rx_buffer[1] == 0x91)
     // {
     //     printk("[%s %d] recv ack msg ID(%d) distance[%f] \r\n", __func__, __LINE__, rx_buffer[2], *(double *)(rx_buffer + ALL_MSG_DISTANCE));
-    //     printk("[%s %d] %x %x %x %x %x %x %x %x %x %x %x %x\n", __func__, __LINE__, rx_buffer[0], rx_buffer[1], rx_buffer[2], rx_buffer[3], rx_buffer[4], rx_buffer[5], rx_buffer[6], rx_buffer[7], rx_buffer[8], rx_buffer[9], rx_buffer[10], rx_buffer[11]);
-    // }
-
+        //     printk("[%s %d] %x %x %x %x %x %x %x %x %x %x %x %x\n", __func__, __LINE__, rx_buffer[0], rx_buffer[1], rx_buffer[2], rx_buffer[3], rx_buffer[4], rx_buffer[5], rx_buffer[6], rx_buffer[7], rx_buffer[8], rx_buffer[9], rx_buffer[10], rx_buffer[11]);
+        // }
+        
     if(Dw1000_State.uicharacter == 1)
     {
         if(Dw1000_State.uiTagCurrentID[Dw1000_State.uiTagNodeID] == rx_buffer[2] && Dw1000_State.uiStep == 2 && cb_data->datalength == sizeof(tx_ack_msg))
