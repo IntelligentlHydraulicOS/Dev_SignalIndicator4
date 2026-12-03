@@ -343,11 +343,11 @@ void dw1000_sendpoll(uint64_t curr_ts)
         Dw1000_State.uiStep = 0;
         Dw1000_State.uiTimeoutN = 0;
 
+        uint8_t slide_window_start_ID = 0;
+        uint8_t slide_window_end_ID = 0;
         {
             Dw1000_State.uiTagNodeID++;
             if(curr_ts - last_distance_update_time < (SLIDING_WINDOW_REFRESH_TIME * 2) && curr_ts > (SLIDING_WINDOW_REFRESH_TIME * 2)) {
-                uint8_t slide_window_start_ID = 0;
-                uint8_t slide_window_end_ID = 0;
                 if((int)curr_min_distance_ID + SLIDING_WINDOW_THRESHOLD <= tag_end_node_id) {
                     slide_window_end_ID = curr_min_distance_ID + SLIDING_WINDOW_THRESHOLD;
                 } else {
@@ -358,6 +358,12 @@ void dw1000_sendpoll(uint64_t curr_ts)
                     slide_window_start_ID = curr_min_distance_ID - SLIDING_WINDOW_THRESHOLD;
                 } else {
                     slide_window_start_ID = tag_start_node_id;
+                }
+
+                if(curr_min_distance_ID == tag_start_node_id) {
+                    slide_window_end_ID = tag_start_node_id + SLIDING_WINDOW_THRESHOLD + 1;
+                } else if(curr_min_distance_ID == tag_end_node_id) {
+                    slide_window_start_ID = tag_end_node_id - SLIDING_WINDOW_THRESHOLD - 1;
                 }
 
                 if(slide_window_end_ID < Dw1000_State.uiTagNodeID) {
@@ -374,7 +380,7 @@ void dw1000_sendpoll(uint64_t curr_ts)
         
         tx_poll_msg[ALL_MSG_AUCHOR_NODEID] = Dw1000_State.uiTagNodeID;
         tx_final_msg[ALL_MSG_AUCHOR_NODEID] = Dw1000_State.uiTagNodeID;
-        // printk("dw3000 send poll nodeid(%d)\r\n", Dw1000_State.uiTagNodeID);
+        // printk("dw3000 send poll nodeid(%d) sliding window (%d-%d) current (%d)\r\n", Dw1000_State.uiTagNodeID, slide_window_start_ID, slide_window_end_ID, curr_min_distance_ID);
         dw1000_sendMsg1(tx_poll_msg, sizeof(tx_poll_msg), DWT_START_TX_IMMEDIATE);
     }
 }
